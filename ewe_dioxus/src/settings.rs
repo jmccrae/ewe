@@ -51,6 +51,9 @@ pub struct EweSettings {
     /// file's actual size, which is wasteful on memory-constrained servers.
     #[serde(default = "default_lexicon_cache_mb")]
     pub lexicon_cache_mb: usize,
+    /// As `lexicon_cache_mb`, but for the corpus database.
+    #[serde(default = "default_corpus_cache_mb")]
+    pub corpus_cache_mb: usize,
     /// Prefix used for synset/entry ids in XML/RDF export and in RDF-URI
     /// lookups (e.g. `oewn-00001740-n`). Deployments of a different wordnet
     /// should set this to their own project's id prefix.
@@ -87,6 +90,10 @@ pub struct EweSettings {
 pub use crate::backend::api::ThemeOverrides;
 
 fn default_lexicon_cache_mb() -> usize {
+    128
+}
+
+fn default_corpus_cache_mb() -> usize {
     128
 }
 
@@ -221,6 +228,7 @@ impl EweSettings {
             theme: ThemeOverrides::default(),
             disable_auto_reload: false,
             lexicon_cache_mb: default_lexicon_cache_mb(),
+            corpus_cache_mb: default_corpus_cache_mb(),
             id_prefix: default_id_prefix(),
             language: default_language(),
             contact_email: None,
