@@ -223,6 +223,13 @@ pub fn open_corpus(settings: &EweSettings) -> Result<DiskCorpus<RedbDb>, Box<dyn
     open_corpus_with_progress(settings, &mut LoggingProgress::named("Loading corpus"))
 }
 
+fn open_corpus_db(settings: &EweSettings) -> teanga::TeangaResult<DiskCorpus<RedbDb>> {
+    DiskCorpus::<RedbDb>::new_with_cache_size(
+        &settings.corpus_database,
+        settings.corpus_cache_mb * 1024 * 1024,
+    )
+}
+
 /// A `Read` that reports every byte it hands out to a [`Progress`], so loading a corpus file can
 /// show how far through it we are even though teanga's YAML reader has no progress hook of its
 /// own.
@@ -256,7 +263,7 @@ pub fn open_corpus_with_progress<Pr: Progress>(
             if Path::new(&settings.corpus_database).exists() {
                 std::fs::remove_file(&settings.corpus_database)?;
             }
-            let mut corpus = DiskCorpus::<RedbDb>::new(&settings.corpus_database)?;
+            let mut corpus = open_corpus_db(settings)?;
             let mut total = 0;
             for path in &files {
                 total += std::fs::metadata(path)?.len();
@@ -276,10 +283,10 @@ pub fn open_corpus_with_progress<Pr: Progress>(
             progress.finish();
             corpus
         } else {
-            DiskCorpus::<RedbDb>::new(&settings.corpus_database)?
+            open_corpus_db(settings)?
         }
     } else {
-        DiskCorpus::<RedbDb>::new(&settings.corpus_database)?
+        open_corpus_db(settings)?
     };
 
     // The index is persisted in the database file, so this is a no-op (just an
