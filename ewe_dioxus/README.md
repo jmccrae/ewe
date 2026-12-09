@@ -99,6 +99,7 @@ accent = "#bf0a30"
 | `intro`             | string           | generic intro HTML | Introduction HTML shown centered on the home page, below the tagline. |
 | `footer`            | string           | a generic credits footer | Raw HTML rendered as-is (via `dangerous_inner_html`) in the page footer. |
 | `disable_auto_reload` | bool           | `false` | If true, never rebuild `database`/`corpus_database` just because a source file is newer — they're still built if missing. Useful to skip a slow source scan on startup with very large sources. |
+| `access_log`        | bool             | `false` | If true, log one line per HTTP request to stderr: time (UTC), method, URL, status, milliseconds, response size, user agent and the process's anonymous memory (`RssAnon`, Linux only) before and after. Read at startup. |
 | `lexicon_cache_mb`  | integer          | `128` | Bounds the lexicon database's in-memory page cache (redb otherwise defaults to 1GiB regardless of file size). |
 | `corpus_cache_mb`   | integer          | `128` | Bounds the corpus database's in-memory page cache, as `lexicon_cache_mb` does for the lexicon. |
 | `[validation]`      | table, optional  | all `false` | Validation checks to skip when validating or saving in the editor: `skip_symmetric`, `skip_duplicate_ili`, `skip_duplicate_definitions`, `skip_similar`, `skip_hypernym` (booleans). The `ewe` CLI and `ewe-mcp` read the same table from the project's `settings.toml` (see [`ewe_cli/README.md`](../ewe_cli/README.md#non-interactive-validation-ci)). An unknown key fails the load. |
