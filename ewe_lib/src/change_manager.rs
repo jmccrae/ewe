@@ -617,9 +617,12 @@ pub fn update_ex<L : Lexicon>(wn : &mut L,
         match ss.example.get_mut(idx) {
             Some(ex) => {
                 // Rewording an example keeps its confidence; `SetConfidence` changes that.
+                // Its offsets only still point at the lemma if the text is unchanged.
                 let confidence = ex.confidence;
+                let offsets = if ex.text == example { ex.offsets.take() } else { None };
                 *ex = Example::new(example, source);
                 ex.confidence = confidence;
+                ex.offsets = offsets;
                 change_list.mark();
             }
             None => {

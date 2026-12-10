@@ -162,9 +162,21 @@ An example of the usage of the automaton file is given below
 ```
 
 Reconstructed forms are stored as a flag on the entry (`reconstructed: true` in the YAML), never
-as an asterisk in the lemma. `ewe export xml --lmf-version 1.5` writes it as WN-LMF 1.5's
-`Lemma/@reconstructed`; the default, `--lmf-version 1.4`, has no such attribute, so it is
-omitted and a warning is printed with the number of lemmas affected.
+as an asterisk in the lemma. `ewe export xml` writes WN-LMF 1.5 by default, where this is
+`Lemma/@reconstructed`.
+
+`--lmf-version 1.4` targets the older schema, which cannot represent reconstructed lemmas,
+`Example/@offsets`, `collocation` relations or the parts of speech added in 1.5. They are
+omitted (or, for parts of speech, replaced by the closest 1.4 value) with a warning giving the
+number affected.
+
+An example can record where the lemma occurs in it, as `start:end` spans in WN-LMF's syntax:
+
+```yaml
+example:
+- offsets: '4:7 25:28'
+  text: The dog chased the other dog
+```
 
 ## Names (proper nouns)
 
@@ -218,7 +230,7 @@ English Namenet: about 23M synsets and 26M entries, over 4 GB of YAML). `--low-m
 in an on-disk database instead and reads it through a bounded page cache:
 
 ```
-ewe --wordnet english-namenet --low-memory export xml namenet.xml --names merged --lmf-version 1.5
+ewe --wordnet english-namenet --low-memory export xml namenet.xml --names merged
 ```
 
 - The database is built from the YAML on first use (a one-off; about an hour for Namenet) and

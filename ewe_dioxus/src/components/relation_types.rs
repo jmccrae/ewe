@@ -92,6 +92,7 @@ pub const SENSE_RELATION_TYPES: &[RelationTypeInfo] = &[
     sense_inverse("is_exemplified_by_sense", "Has Example", "exemplifies_sense"),
     sense_forward_as("also_sense", "See Also", "also"),
     sense_forward_as("similar_sense", "Similar To", "similar"),
+    sense_forward("collocation", "Collocates With"),
     sense_forward("agent", "Agent"),
     sense_forward("material", "Material"),
     sense_forward("event", "Event"),

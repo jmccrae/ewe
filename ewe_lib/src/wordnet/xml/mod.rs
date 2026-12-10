@@ -1,7 +1,6 @@
 //! WN-LMF XML import/export - see <https://globalwordnet.github.io/schemas/>.
 //!
-//! Targets strict `WN-LMF-1.4.dtd` by default: the newest published GWA schema version, and the
-//! first to define relation types (e.g. `undergoer`) that the internal model already carries. A
+//! Targets strict `WN-LMF-1.5.dtd` by default, the newest published GWA schema version. A
 //! whole-lexicon export is always self-contained (every relation target is included in the same
 //! document), so strict `IDREF` typing is achievable.
 
@@ -20,10 +19,10 @@ pub use writer::{
 /// dropped and reported in [`XmlOutput::warnings`] rather than written as invalid XML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LmfVersion {
-    /// The newest published version.
-    #[default]
     V1_4,
-    /// Unreleased at the time of writing; adds `Lemma/@reconstructed`.
+    /// The newest published version; adds more parts of speech, `Lemma/@reconstructed`,
+    /// `Example/@offsets` and the `collocation` sense relation.
+    #[default]
     V1_5,
 }
 
@@ -50,6 +49,16 @@ impl LmfVersion {
 
     /// Whether `Lemma/@reconstructed` exists in this version.
     pub fn supports_reconstructed(&self) -> bool {
+        *self >= LmfVersion::V1_5
+    }
+
+    /// Whether `Example/@offsets` exists in this version.
+    pub fn supports_example_offsets(&self) -> bool {
+        *self >= LmfVersion::V1_5
+    }
+
+    /// Whether the `collocation` sense relation exists in this version.
+    pub fn supports_collocation(&self) -> bool {
         *self >= LmfVersion::V1_5
     }
 }

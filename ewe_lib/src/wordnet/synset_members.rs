@@ -145,6 +145,9 @@ pub struct MemberSynset {
     pub similar_sense: Vec<SenseRelation>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collocation: Vec<SenseRelation>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub participle: Vec<SenseRelation>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -432,6 +435,7 @@ impl MemberSynset {
                     extract_sense_rel!(antonym,Antonym);
                     extract_sense_rel!(also,Also);
                     extract_sense_rel!(similar,Similar);
+                    extract_sense_rel!(collocation,Collocation);
                     extract_sense_rel!(participle,Participle);
                     extract_sense_rel!(pertainym,Pertainym);
                     extract_sense_rel!(derivation,Derivation);
@@ -537,6 +541,7 @@ impl MemberSynset {
             antonym: sense_links.remove(&SenseRelType::Antonym).unwrap_or_else(|| Vec::new()),
             also_sense: sense_links.remove(&SenseRelType::Also).unwrap_or_else(|| Vec::new()),
             similar_sense: sense_links.remove(&SenseRelType::Similar).unwrap_or_else(|| Vec::new()),
+            collocation: sense_links.remove(&SenseRelType::Collocation).unwrap_or_else(|| Vec::new()),
             participle: sense_links.remove(&SenseRelType::Participle).unwrap_or_else(|| Vec::new()),
             is_participle_of: inv_sense_links.remove(&SenseRelType::Participle).unwrap_or_else(|| Vec::new()),
             pertainym: sense_links.remove(&SenseRelType::Pertainym).unwrap_or_else(|| Vec::new()),

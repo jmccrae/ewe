@@ -540,9 +540,11 @@ fn parse_synset_children<R: Read>(
             Event::Start(e) if e.name().as_ref() == b"Example" => {
                 let source = attr(&e, "dc:source")?;
                 let confidence = confidence_attr(&e)?;
+                let offsets = attr(&e, "offsets")?;
                 let text = read_text_until_end(xml, buf, b"Example")?;
                 let mut example = Example::new(text, source);
                 example.confidence = confidence;
+                example.offsets = offsets;
                 synset.example.push(example);
             }
             Event::Empty(e) if e.name().as_ref() == b"SynsetRelation" => {

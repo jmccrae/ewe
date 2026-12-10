@@ -577,6 +577,7 @@ pub enum SenseRelType {
     Exemplifies,
     IsExemplifiedBy,
     Similar,
+    Collocation,
     Agent,
     Material,
     Event,
@@ -609,6 +610,7 @@ impl SenseRelType {
             SenseRelType::Exemplifies => "exemplifies",
             SenseRelType::IsExemplifiedBy => "is_exemplified_by",
             SenseRelType::Similar => "similar",
+            SenseRelType::Collocation => "collocation",
             SenseRelType::Other => "other",
             SenseRelType::Agent => "agent",
             SenseRelType::Material => "material",
@@ -643,6 +645,7 @@ impl SenseRelType {
             "is_exemplified_by" => Some(SenseRelType::IsExemplifiedBy),
             "is_exemplified_by_sense" => Some(SenseRelType::IsExemplifiedBy),
             "similar" => Some(SenseRelType::Similar),
+            "collocation" => Some(SenseRelType::Collocation),
             "other" => Some(SenseRelType::Other),
             "agent" => Some(SenseRelType::Agent),
             "material" => Some(SenseRelType::Material),
@@ -724,6 +727,7 @@ impl SenseRelType {
         *self == SenseRelType::Antonym ||
             *self == SenseRelType::Similar ||
             *self == SenseRelType::Also ||
+            *self == SenseRelType::Collocation ||
             *self == SenseRelType::Derivation
     }
 
@@ -753,6 +757,7 @@ impl SenseRelType {
             SenseRelType::Exemplifies => &PartOfSpeech::ALL,
             SenseRelType::IsExemplifiedBy => &PartOfSpeech::ALL,
             SenseRelType::Similar => &[PartOfSpeech::v, PartOfSpeech::a, PartOfSpeech::s],
+            SenseRelType::Collocation => &PartOfSpeech::ALL,
             SenseRelType::Other => &PartOfSpeech::ALL,
             SenseRelType::Agent => &[PartOfSpeech::n, PartOfSpeech::v],
             SenseRelType::Material => &[PartOfSpeech::n, PartOfSpeech::v],
@@ -796,7 +801,8 @@ impl SenseRelType {
                     Some("&")
                 }
             }
-            SenseRelType::Agent
+            SenseRelType::Collocation
+            | SenseRelType::Agent
             | SenseRelType::Material
             | SenseRelType::Event
             | SenseRelType::Instrument
@@ -827,6 +833,7 @@ impl SenseRelType {
             SenseRelType::Exemplifies => Some(SenseRelType::IsExemplifiedBy),
             SenseRelType::IsExemplifiedBy => Some(SenseRelType::Exemplifies),
             SenseRelType::Similar => Some(SenseRelType::Similar),
+            SenseRelType::Collocation => Some(SenseRelType::Collocation),
             _ => None
         }
     }
@@ -858,7 +865,8 @@ mod inverse_key_tests {
         assert_eq!(SenseRelType::DomainRegion.inverse_key(), Some("has_domain_region"));
         assert_eq!(SenseRelType::Exemplifies.inverse_key(), Some("is_exemplified_by"));
         // a symmetric relation is its own inverse
-        for rel in [SenseRelType::Antonym, SenseRelType::Derivation, SenseRelType::Similar, SenseRelType::Also] {
+        for rel in [SenseRelType::Antonym, SenseRelType::Derivation, SenseRelType::Similar, SenseRelType::Also,
+                    SenseRelType::Collocation] {
             assert_eq!(rel.inverse_key(), None);
             assert!(!SenseRelType::HAS_INVERSE_KEY.contains(&rel));
         }

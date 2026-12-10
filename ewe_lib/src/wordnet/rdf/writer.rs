@@ -59,7 +59,7 @@ fn write_rdf(
         .with_prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#")?
         .with_prefix("cc", "http://creativecommons.org/ns#")?
         .with_prefix("dc", "http://purl.org/dc/terms/")?
-        .with_prefix("ili", "http://ili.globalwordnet.org/ili/")?
+        .with_prefix("iliid", "http://ili.globalwordnet.org/ili/")?
         .with_prefix("lime", "http://www.w3.org/ns/lemon/lime#")?
         .with_prefix("ontolex", "http://www.w3.org/ns/lemon/ontolex#")?
         .with_prefix("owl", "http://www.w3.org/2002/07/owl#")?
@@ -259,7 +259,7 @@ fn write_frame_triples<W: std::io::Write>(
 
 /// Writes the direct `wn:{rel_name}` triple between a sense and its relation target, plus the
 /// reified form the schema documents (<https://globalwordnet.github.io/schemas/#rdf>):
-/// `[] a ontolex:SenseRelation ; vartrans:source ; vartrans:category wn:{rel_name} ;
+/// `[] a vartrans:SenseRelation ; vartrans:source ; vartrans:category wn:{rel_name} ;
 /// vartrans:target .` - kept alongside the direct triple (not instead of it) since real GWA
 /// RDF releases have historically used the direct form and consumers may depend on it.
 /// `blank_id` must be unique per relation triple written (see call sites for how it's built).
@@ -273,7 +273,7 @@ fn write_sense_relation_triples<W: std::io::Write>(
     let category = wn(rel_name)?;
     serializer.serialize_triple(TripleRef::new(source, &category, target))?;
     let reified = BlankNode::new_unchecked(blank_node_label(&blank_id));
-    serializer.serialize_triple(TripleRef::new(&reified, rdf::TYPE, &ontolex("SenseRelation")?))?;
+    serializer.serialize_triple(TripleRef::new(&reified, rdf::TYPE, &vartrans("SenseRelation")?))?;
     serializer.serialize_triple(TripleRef::new(&reified, &vartrans("source")?, source))?;
     serializer.serialize_triple(TripleRef::new(&reified, &vartrans("category")?, &category))?;
     serializer.serialize_triple(TripleRef::new(&reified, &vartrans("target")?, target))?;
@@ -395,6 +395,7 @@ fn write_synset_triples<W: std::io::Write>(
         sense_rel!(antonym, "antonym");
         sense_rel!(also_sense, "also");
         sense_rel!(similar_sense, "similar");
+        sense_rel!(collocation, "collocation");
         sense_rel!(participle, "participle");
         sense_rel!(is_participle_of, "isParticipleOf");
         sense_rel!(pertainym, "pertainym");
@@ -716,6 +717,7 @@ mod tests {
             antonym: vec![],
             also_sense: vec![],
             similar_sense: vec![],
+            collocation: vec![],
             participle: vec![],
             is_participle_of: vec![],
             pertainym: vec![],

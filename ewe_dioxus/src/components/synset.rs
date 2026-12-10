@@ -1187,6 +1187,13 @@ pub fn Synset(props: SynsetProps) -> Element {
                                                 props: props.clone()
                                             }
                                         },
+                                        if !synset.collocation.is_empty() {
+                                             sense_rels {
+                                                name: "Collocates With",
+                                                rels: synset.collocation.to_vec(),
+                                                props: props.clone()
+                                            }
+                                        },
                                         if !synset.agent.is_empty() {
                                              sense_rels {
                                                 name: "Agent",
@@ -1634,7 +1641,7 @@ mod tests {
     #[test]
     fn test_build_actions_adds_and_deletes_sense_also_and_similar() {
         let (mut wn, dog, _animal, cat) = fixture();
-        for key in ["also_sense", "similar_sense"] {
+        for key in ["also_sense", "similar_sense", "collocation"] {
             let info = *SENSE_RELATION_TYPES.iter().find(|i| i.key == key).unwrap();
             let add = PendingRelation {
                 info, target: cat.clone(), target_display: String::new(),

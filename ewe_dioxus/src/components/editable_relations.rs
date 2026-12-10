@@ -116,6 +116,7 @@ pub(crate) fn sense_rel_values<'a>(synset: &'a MemberSynset, key: &str) -> &'a [
         "is_exemplified_by_sense" => &synset.is_exemplified_by_sense,
         "also_sense" => &synset.also_sense,
         "similar_sense" => &synset.similar_sense,
+        "collocation" => &synset.collocation,
         "agent" => &synset.agent,
         "material" => &synset.material,
         "event" => &synset.event,
