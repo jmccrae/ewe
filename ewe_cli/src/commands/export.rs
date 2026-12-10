@@ -42,10 +42,9 @@ pub(crate) enum ExportFormat {
         /// which WN-LMF treats as 1.0
         #[arg(long, value_parser = parse_confidence)]
         confidence: Option<f64>,
-        /// The WN-LMF schema version to target: 1.4 (the newest published) or 1.5 (unreleased;
-        /// adds `Lemma/@reconstructed`). Data the chosen version cannot represent is dropped,
-        /// with a warning
-        #[arg(long, default_value = "1.4")]
+        /// The WN-LMF schema version to target: 1.5 or the older 1.4. Data the chosen version
+        /// cannot represent is dropped, with a warning
+        #[arg(long, default_value = "1.5")]
         lmf_version: LmfVersion,
 
         /// Which names (proper nouns, part of speech `e`) to export: `include` everything,

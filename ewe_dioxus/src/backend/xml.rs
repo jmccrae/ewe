@@ -15,7 +15,7 @@ use dioxus::prelude::*;
 use ewe_lib::wordnet::xml::{write_lexicon_xml_subset_report, XmlOutput};
 use ewe_lib::wordnet::{LexiconMetadata, SynsetId};
 
-/// `?version=1.5` targets WN-LMF 1.5 (default 1.4). Data the version cannot represent is dropped,
+/// `?version=1.4` targets WN-LMF 1.4 (default 1.5). Data the version cannot represent is dropped,
 /// and described in the `X-Ewe-Warnings` response header.
 #[get("/xml/synset/{id}?{version}")]
 pub async fn synset_xml(id: String, version: Option<String>) -> Result<Response<Body>> {

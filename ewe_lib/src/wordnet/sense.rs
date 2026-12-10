@@ -49,6 +49,9 @@ pub struct Sense {
     pub similar: ScoredVec<SenseId>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collocation: ScoredVec<SenseId>,
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub other: ScoredVec<UnresolvedSenseOrSynsetId>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -179,6 +182,7 @@ impl Sense {
             domain_region: Vec::new().into(),
             exemplifies: Vec::new().into(),
             similar: Vec::new().into(),
+            collocation: Vec::new().into(),
             other: Vec::new().into(),
             agent: Vec::new().into(),
             material: Vec::new().into(),
@@ -294,7 +298,8 @@ impl Sense {
     pub(crate) fn for_each_sense_rel_mut(&mut self, mut f: impl FnMut(&mut ScoredVec<SenseId>)) {
         for rels in [
             &mut self.antonym, &mut self.also, &mut self.participle, &mut self.pertainym,
-            &mut self.derivation, &mut self.similar, &mut self.agent, &mut self.material,
+            &mut self.derivation, &mut self.similar, &mut self.collocation,
+            &mut self.agent, &mut self.material,
             &mut self.event, &mut self.instrument, &mut self.location, &mut self.by_means_of,
             &mut self.undergoer, &mut self.property, &mut self.result, &mut self.state,
             &mut self.uses, &mut self.destination, &mut self.body_part, &mut self.vehicle,
@@ -324,6 +329,7 @@ impl Sense {
         self.pertainym.rename(old.as_str(), || new.clone());
         self.derivation.rename(old.as_str(), || new.clone());
         self.similar.rename(old.as_str(), || new.clone());
+        self.collocation.rename(old.as_str(), || new.clone());
         self.agent.rename(old.as_str(), || new.clone());
         self.material.rename(old.as_str(), || new.clone());
         self.event.rename(old.as_str(), || new.clone());
@@ -352,6 +358,7 @@ impl Sense {
             self.pertainym.retain(|x| x != target);
             self.derivation.retain(|x| x != target);
             self.similar.retain(|x| x != target);
+            self.collocation.retain(|x| x != target);
             self.agent.retain(|x| x != target);
             self.material.retain(|x| x != target);
             self.event.retain(|x| x != target);
@@ -389,6 +396,7 @@ impl Sense {
         first = write_prop_sense(w, &self.antonym, "antonym", first)?;
         first = write_prop_sense(w, &self.body_part, "body_part", first)?;
         first = write_prop_sense(w, &self.by_means_of, "by_means_of", first)?;
+        first = write_prop_sense(w, &self.collocation, "collocation", first)?;
         if let Some(c) = self.confidence {
             if first {
                 write!(w, "confidence: {}", format_confidence(c))?;
@@ -474,6 +482,7 @@ impl Sense {
         self.exemplifies.iter().map(|id| (SenseRelType::Exemplifies, id.clone())).chain(
         self.similar.iter().map(|id| (SenseRelType::Similar, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.other.iter().map(|id| (SenseRelType::Other, id.clone())).chain(
+        self.collocation.iter().map(|id| (SenseRelType::Collocation, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.agent.iter().map(|id| (SenseRelType::Agent, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.material.iter().map(|id| (SenseRelType::Material, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.event.iter().map(|id| (SenseRelType::Event, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
@@ -488,7 +497,7 @@ impl Sense {
         self.destination.iter().map(|id| (SenseRelType::Destination, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.body_part.iter().map(|id| (SenseRelType::BodyPart, UnresolvedSenseOrSynsetId::Sense(id.clone()))).chain(
         self.vehicle.iter().map(|id| (SenseRelType::Vehicle, UnresolvedSenseOrSynsetId::Sense(id.clone())))
-                                                    ))))))))))))))))))))))).collect()
+                                                    )))))))))))))))))))))))).collect()
     }
 
     /// `target` is the resolved type: by the time anything calls this, the
@@ -510,6 +519,7 @@ impl Sense {
             SenseRelType::DomainRegion => self.domain_region.confidence(target),
             SenseRelType::Exemplifies => self.exemplifies.confidence(target),
             SenseRelType::Similar => self.similar.confidence(target),
+            SenseRelType::Collocation => self.collocation.confidence(target),
             SenseRelType::Other => self.other.confidence(target),
             SenseRelType::Agent => self.agent.confidence(target),
             SenseRelType::Material => self.material.confidence(target),
@@ -542,6 +552,7 @@ impl Sense {
             SenseRelType::DomainRegion => self.domain_region.set_confidence(target, confidence),
             SenseRelType::Exemplifies => self.exemplifies.set_confidence(target, confidence),
             SenseRelType::Similar => self.similar.set_confidence(target, confidence),
+            SenseRelType::Collocation => self.collocation.set_confidence(target, confidence),
             SenseRelType::Other => self.other.set_confidence(target, confidence),
             SenseRelType::Agent => self.agent.set_confidence(target, confidence),
             SenseRelType::Material => self.material.set_confidence(target, confidence),
@@ -622,6 +633,13 @@ impl Sense {
                 }
             }
             SenseRelType::IsExemplifiedBy => {}
+            SenseRelType::Collocation => {
+                if let SenseOrSynsetId::Sense(target) = target {
+                    if !self.collocation.iter().any(|x| *x == target) {
+                        self.collocation.push_scored(target, None)
+                    }
+                }
+            }
             SenseRelType::Similar => {
                 if let SenseOrSynsetId::Sense(target) = target {
                     if !self.similar.iter().any(|x| *x == target) {

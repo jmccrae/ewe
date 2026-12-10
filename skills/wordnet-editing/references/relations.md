@@ -64,6 +64,7 @@ exemplifies
 is_exemplified_by
 is_pertainym_of
 similar
+collocation
 agent
 material
 event

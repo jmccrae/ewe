@@ -163,6 +163,7 @@ pub fn write_lexicon_xml_to<L: Lexicon, W: std::io::Write>(
 
     let lookup = LexiconSenseLookup(wn);
     let mut n_reconstructed = 0usize;
+    let mut n_collocations = 0usize;
     // Writes one lexical entry; false if it has no sense that belongs to it
     let mut write_entry = |writer: &mut Writer<W>, lemma: &str, pos: &PosKey, entry: &crate::wordnet::Entry| -> Result<bool> {
         // A sense is part of the entry if its synset lists the lemma as a member
@@ -180,6 +181,7 @@ pub fn write_lexicon_xml_to<L: Lexicon, W: std::io::Write>(
         }
         let Some(first) = synsets.first() else { return Ok(false) };
         let representative = &first.members[member_index[0]];
+        n_collocations += synsets.iter().map(|s| s.collocation.len()).sum::<usize>();
         if representative.reconstructed {
             n_reconstructed += 1;
         }
@@ -216,11 +218,13 @@ pub fn write_lexicon_xml_to<L: Lexicon, W: std::io::Write>(
     }
 
     let mut n_new_pos = 0usize;
+    let mut n_offsets = 0usize;
     let mut write_one_synset = |writer: &mut Writer<W>, id: &SynsetId, synset: crate::wordnet::Synset| -> Result<()> {
         let member_synset = MemberSynset::from_synset(id, synset, wn)?;
         if member_synset.part_of_speech.is_new_in_lmf_1_5() {
             n_new_pos += 1;
         }
+        n_offsets += count_offsets(&member_synset);
         write_synset(writer, prefix, &member_synset, &metadata.language, version)
     };
     match order {
@@ -256,6 +260,12 @@ pub fn write_lexicon_xml_to<L: Lexicon, W: std::io::Write>(
     if !version.supports_reconstructed() && n_reconstructed > 0 {
         warnings.push(reconstructed_warning(n_reconstructed, version));
     }
+    if !version.supports_collocation() && n_collocations > 0 {
+        warnings.push(collocation_warning(n_collocations, version));
+    }
+    if !version.supports_example_offsets() && n_offsets > 0 {
+        warnings.push(offsets_warning(n_offsets, version));
+    }
     Ok(warnings)
 }
 
@@ -273,6 +283,26 @@ fn reconstructed_warning(n: usize, version: LmfVersion) -> String {
          WN-LMF {} has no such attribute (use WN-LMF 1.5 to keep it)",
         version.as_str()
     )
+}
+
+fn collocation_warning(n: usize, version: LmfVersion) -> String {
+    format!(
+        "{n} `collocation` sense relation(s) were left out: WN-LMF {} has no such relation \
+         (use WN-LMF 1.5 to keep them)",
+        version.as_str()
+    )
+}
+
+fn offsets_warning(n: usize, version: LmfVersion) -> String {
+    format!(
+        "{n} example(s) were exported without their `offsets`: WN-LMF {} has no such \
+         attribute (use WN-LMF 1.5 to keep them)",
+        version.as_str()
+    )
+}
+
+fn count_offsets(synset: &MemberSynset) -> usize {
+    synset.example.iter().filter(|e| e.offsets.is_some()).count()
 }
 
 /// Export exactly the given synsets (see the module doc comment for the self-containment
@@ -365,6 +395,18 @@ pub fn write_lexicon_xml_subset_report(
             warnings.push(reconstructed_warning(n, version));
         }
     }
+    if !version.supports_collocation() {
+        let n = synsets.iter().map(|s| s.collocation.len()).sum::<usize>();
+        if n > 0 {
+            warnings.push(collocation_warning(n, version));
+        }
+    }
+    if !version.supports_example_offsets() {
+        let n = synsets.iter().map(count_offsets).sum::<usize>();
+        if n > 0 {
+            warnings.push(offsets_warning(n, version));
+        }
+    }
     Ok(XmlOutput { bytes: writer.into_inner(), warnings })
 }
 
@@ -442,7 +484,7 @@ fn write_lexical_entry<W: std::io::Write>(
     }
 
     for (synset, member) in &acc.senses {
-        write_sense(writer, prefix, member, synset, sense_id_lookup)?;
+        write_sense(writer, prefix, member, synset, sense_id_lookup, version)?;
     }
 
     writer.write_event(Event::End(BytesEnd::new("LexicalEntry")))?;
@@ -466,6 +508,7 @@ fn write_sense<W: std::io::Write>(
     member: &Member,
     synset: &MemberSynset,
     sense_id_lookup: &impl SenseIdLookup,
+    version: LmfVersion,
 ) -> Result<()> {
     let mut sense = BytesStart::new("Sense");
     sense.push_attribute(("id", ids::sense_xml_id(prefix, &member.sense.id).as_str()));
@@ -479,7 +522,7 @@ fn write_sense<W: std::io::Write>(
     sense.push_attribute(("synset", ids::synset_xml_id(prefix, &synset.id).as_str()));
     push_confidence(&mut sense, member.sense.confidence);
 
-    let relations = sense_relations_xml(prefix, synset, &member.lemma, sense_id_lookup)?;
+    let relations = sense_relations_xml(prefix, synset, &member.lemma, sense_id_lookup, version)?;
     if relations.is_empty() {
         writer.write_event(Event::Empty(sense))?;
     } else {
@@ -505,6 +548,7 @@ fn sense_relations_xml(
     synset: &MemberSynset,
     lemma: &str,
     sense_id_lookup: &impl SenseIdLookup,
+    version: LmfVersion,
 ) -> Result<Vec<(&'static str, String, Option<f64>)>> {
     let mut out = Vec::new();
     macro_rules! rel {
@@ -535,6 +579,9 @@ fn sense_relations_xml(
     rel!(antonym, "antonym");
     rel!(also_sense, "also");
     rel!(similar_sense, "similar");
+    if version.supports_collocation() {
+        rel!(collocation, "collocation");
+    }
     rel!(participle, "participle");
     rel!(pertainym, "pertainym");
     rel!(derivation, "derivation");
@@ -647,6 +694,9 @@ fn write_synset<W: std::io::Write>(
         if let Some(source) = &example.source {
             ex_el.push_attribute(("dc:source", source.as_str()));
         }
+        if let Some(offsets) = example.offsets.as_deref().filter(|_| version.supports_example_offsets()) {
+            ex_el.push_attribute(("offsets", offsets));
+        }
         push_confidence(&mut ex_el, example.confidence);
         writer.write_event(Event::Start(ex_el))?;
         writer.write_event(Event::Text(BytesText::new(&example.text)))?;
@@ -749,7 +799,7 @@ mod tests {
         let wn = simple_lexicon();
         let xml = write_lexicon_xml(&wn, &metadata()).unwrap();
         let xml = String::from_utf8(xml).unwrap();
-        assert!(xml.contains("WN-LMF-1.4.dtd"));
+        assert!(xml.contains("WN-LMF-1.5.dtd"));
         assert!(xml.contains(r#"<LexicalEntry id="oewn-dog-n">"#));
         assert!(xml.contains(r#"<Lemma writtenForm="dog" partOfSpeech="n"/>"#));
         assert!(xml.contains(r#"<Sense id="oewn-dog__1.05.00.." synset="oewn-00001740-n"/>"#));
@@ -795,12 +845,61 @@ mod tests {
 
     #[test]
     fn test_reconstructed_dropped_with_warning_in_1_4() {
-        let out = write_lexicon_xml_report(&reconstructed_lexicon(), &metadata()).unwrap();
+        let metadata = LexiconMetadata { lmf_version: LmfVersion::V1_4, ..metadata() };
+        let out = write_lexicon_xml_report(&reconstructed_lexicon(), &metadata).unwrap();
         let xml = String::from_utf8(out.bytes).unwrap();
         assert!(xml.contains("WN-LMF-1.4.dtd"));
         assert!(!xml.contains("reconstructed"));
         assert_eq!(out.warnings.len(), 1);
         assert!(out.warnings[0].starts_with("1 reconstructed lemma"), "{:?}", out.warnings);
+    }
+
+    fn offsets_and_collocation_lexicon() -> LexiconHashMapBackend {
+        let mut wn = simple_lexicon();
+        let id = SsId::new("00001740-n");
+        wn.update_synset(&id, |ss| {
+            let mut example = crate::wordnet::Example::new("the dog saw a dog".to_string(), None);
+            example.offsets = Some("4:7 14:17".to_string());
+            ss.example.push(example);
+        }).unwrap();
+        wn.update_entry("dog", &PosKey::new("n"), |e| {
+            // a relation to itself is enough to see it written and read
+            let id = e.sense[0].id.clone();
+            e.sense[0].collocation.push(id);
+        }).unwrap();
+        wn
+    }
+
+    #[test]
+    fn test_offsets_and_collocation_round_trip_in_1_5() {
+        let wn = offsets_and_collocation_lexicon();
+        let out = write_lexicon_xml_report(&wn, &LexiconMetadata { lmf_version: LmfVersion::V1_5, ..metadata() }).unwrap();
+        assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+        let xml = String::from_utf8(out.bytes.clone()).unwrap();
+        assert!(xml.contains(r#"<Example offsets="4:7 14:17">the dog saw a dog</Example>"#), "{xml}");
+        assert!(xml.contains(r#"<SenseRelation relType="collocation""#), "{xml}");
+
+        let (read, _) = crate::wordnet::xml::read_lexicon_xml(LexiconHashMapBackend::new(), out.bytes.as_slice()).unwrap();
+        let ss = read.synset_by_id(&SsId::new("00001740-n")).unwrap().unwrap();
+        assert_eq!(ss.example[0].offsets.as_deref(), Some("4:7 14:17"));
+        let entries = read.entry_by_lemma_with_pos("dog").unwrap();
+        assert_eq!(entries[0].1.sense[0].collocation.len(), 1);
+    }
+
+    #[test]
+    fn test_offsets_and_collocation_dropped_with_warning_in_1_4() {
+        let wn = offsets_and_collocation_lexicon();
+        let metadata = LexiconMetadata { lmf_version: LmfVersion::V1_4, ..metadata() };
+        let subset = write_lexicon_xml_report(&wn, &metadata).unwrap();
+        let mut streamed = Vec::new();
+        let streamed_warnings = write_lexicon_xml_to(&wn, &metadata, &mut streamed, XmlOrder::ById).unwrap();
+        for (bytes, warnings) in [(subset.bytes, subset.warnings), (streamed, streamed_warnings)] {
+            let xml = String::from_utf8(bytes).unwrap();
+            assert!(!xml.contains("offsets=") && !xml.contains("collocation"), "{xml}");
+            assert_eq!(warnings.len(), 2, "{warnings:?}");
+            assert!(warnings[0].starts_with("1 `collocation`"), "{warnings:?}");
+            assert!(warnings[1].starts_with("1 example(s)"), "{warnings:?}");
+        }
     }
 
     #[test]
