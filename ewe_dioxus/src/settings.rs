@@ -46,6 +46,11 @@ pub struct EweSettings {
     /// a slow source scan on startup with very large sources such as NameNet.
     #[serde(default)]
     pub disable_auto_reload: bool,
+    /// Log one line per HTTP request to stderr (time, method, URL, status, duration, size,
+    /// user agent and the process's anonymous memory before and after). Read once at startup.
+    /// Meant for finding out which requests are expensive, so off by default.
+    #[serde(default)]
+    pub access_log: bool,
     /// Bounds the lexicon database's in-memory page cache. redb (the
     /// database engine) defaults to a 1GiB cache regardless of the database
     /// file's actual size, which is wasteful on memory-constrained servers.
@@ -227,6 +232,7 @@ impl EweSettings {
             footer: default_footer(),
             theme: ThemeOverrides::default(),
             disable_auto_reload: false,
+            access_log: false,
             lexicon_cache_mb: default_lexicon_cache_mb(),
             corpus_cache_mb: default_corpus_cache_mb(),
             id_prefix: default_id_prefix(),

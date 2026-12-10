@@ -258,9 +258,83 @@ fn main() {
             .layer(dioxus_fullstack::axum::middleware::from_fn(
                 synset_view_redirects_and_404,
             ));
+        // Last, so it wraps every route above (a layer only covers the routes added before it).
+        let router = if db::read_settings().access_log {
+            router.layer(dioxus_fullstack::axum::middleware::from_fn(access_log))
+        } else {
+            router
+        };
 
         Ok(router)
     });
+}
+
+/// The process's anonymous resident memory in MiB (`RssAnon` in `/proc/self/status`), or `None`
+/// where that isn't available (not Linux).
+#[cfg(feature = "server")]
+fn rss_anon_mb() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("RssAnon:"))?
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .ok()?;
+    Some(kb / 1024)
+}
+
+/// Logs one line per request when `access_log` is set (see [`settings::EweSettings`]). Another
+/// request running at the same time changes the memory figures too, so a jump only points at a
+/// request when it is the only one in flight, or keeps showing up for the same URL.
+#[cfg(feature = "server")]
+async fn access_log(
+    req: dioxus_fullstack::axum::extract::Request,
+    next: dioxus_fullstack::axum::middleware::Next,
+) -> dioxus_fullstack::axum::response::Response {
+    use dioxus_fullstack::http::header::{CONTENT_LENGTH, USER_AGENT};
+
+    let started = std::time::Instant::now();
+    let method = req.method().clone();
+    let uri = req.uri().to_string();
+    let agent = req
+        .headers()
+        .get(USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+    let before = rss_anon_mb();
+
+    let response = next.run(req).await;
+
+    let size = response
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("-")
+        .to_string();
+    let mem = |m: Option<u64>| m.map_or("-".to_string(), |m| m.to_string());
+    let now = chrono::DateTime::from_timestamp(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64),
+        0,
+    )
+    .map_or(String::new(), |t| t.format("%Y-%m-%d %H:%M:%S").to_string());
+    eprintln!(
+        "{} {} {} {} {}ms {}B rss={}->{}MB {:?}",
+        now,
+        method,
+        uri,
+        response.status().as_u16(),
+        started.elapsed().as_millis(),
+        size,
+        mem(before),
+        mem(rss_anon_mb()),
+        agent,
+    );
+    response
 }
 
 /// Every plain `<a href>` link that points straight at a `#[get(...)]`
