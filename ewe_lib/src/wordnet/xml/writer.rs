@@ -386,6 +386,12 @@ fn write_document_start<W: std::io::Write>(writer: &mut Writer<W>, metadata: &Le
     lexicon.push_attribute(("license", metadata.license.as_str()));
     lexicon.push_attribute(("version", metadata.version.as_str()));
     lexicon.push_attribute(("url", metadata.url.as_deref().unwrap_or("")));
+    if let Some(citation) = &metadata.citation {
+        lexicon.push_attribute(("citation", citation.as_str()));
+    }
+    if let Some(description) = &metadata.description {
+        lexicon.push_attribute(("dc:description", description.as_str()));
+    }
     push_confidence(&mut lexicon, metadata.confidence);
     writer.write_event(Event::Start(lexicon))?;
     Ok(())
@@ -741,6 +747,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "2025".to_string(),
             url: Some("https://example.com".to_string()),
+            citation: None,
+            description: None,
         }
     }
 

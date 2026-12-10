@@ -236,6 +236,8 @@ fn parse_lexicon_metadata(e: &BytesStart) -> Result<LexiconMetadata> {
         license: attr(e, "license")?.unwrap_or_default(),
         version: attr(e, "version")?.unwrap_or_default(),
         url: attr(e, "url")?.filter(|s| !s.is_empty()),
+        citation: attr(e, "citation")?.filter(|s| !s.is_empty()),
+        description: attr(e, "dc:description")?.filter(|s| !s.is_empty()),
         confidence: confidence_attr(e)?,
         lmf_version: Default::default(),
     })
@@ -844,6 +846,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
 
         let xml = write_lexicon_xml(&wn, &metadata(LmfVersion::V1_5)).unwrap();
@@ -902,6 +906,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
         let xml = write_lexicon_xml(&wn, &metadata).unwrap();
 
@@ -999,6 +1005,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
             confidence: Some(0.95),
         };
         let xml = String::from_utf8(write_lexicon_xml(&wn, &metadata).unwrap()).unwrap();
@@ -1185,6 +1193,37 @@ mod tests {
     /// YAML-loaded original, not just against another XML import. This is what actually proves
     /// XML import/export preserves the source data, rather than just proving the two directions
     /// are self-consistent with each other (which a shared bug in both could still pass).
+    #[test]
+    fn test_citation_and_description_round_trip() {
+        use crate::wordnet::LexiconMetadata as Meta;
+
+        let mut metadata = Meta {
+            id_prefix: "test".to_string(),
+            label: "Test".to_string(),
+            language: "en".to_string(),
+            email: None,
+            license: "https://creativecommons.org/licenses/by/4.0".to_string(),
+            version: "1".to_string(),
+            url: None,
+            citation: Some("A. Author & B. Author (2019). \"A Title\" <https://example.com>".to_string()),
+            description: Some("A wordnet for testing".to_string()),
+            confidence: None,
+            lmf_version: Default::default(),
+        };
+        let wn = LexiconHashMapBackend::new();
+        let xml = write_lexicon_xml(&wn, &metadata).unwrap();
+        let (_, read) = read_lexicon_xml(LexiconHashMapBackend::new(), xml.as_slice()).unwrap();
+        assert_eq!(read.citation, metadata.citation);
+        assert_eq!(read.description, metadata.description);
+
+        // Neither attribute is written when it is not given
+        metadata.citation = None;
+        metadata.description = None;
+        let xml = String::from_utf8(write_lexicon_xml(&wn, &metadata).unwrap()).unwrap();
+        assert!(!xml.contains("citation="), "{xml}");
+        assert!(!xml.contains("dc:description="), "{xml}");
+    }
+
     /// Needs the same local OEWN checkout as the other real-data tests in this module.
     #[test]
     #[ignore]
@@ -1204,6 +1243,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "2025".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
         let xml = write_lexicon_xml(&ground_truth, &metadata).unwrap();
         let (reimported, _) = read_lexicon_xml(LexiconHashMapBackend::new(), xml.as_slice()).unwrap();
@@ -1295,6 +1336,8 @@ mod tests {
             license: "l".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
         let xml = write_lexicon_xml_report(&wn, &metadata).unwrap().bytes;
         let (back, _) = read_lexicon_xml(LexiconHashMapBackend::new(), xml.as_slice()).unwrap();

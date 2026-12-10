@@ -772,6 +772,8 @@ mod tests {
                 license: "https://creativecommons.org/licenses/by/4.0/".to_owned(),
                 version: "1".to_owned(),
                 url: None,
+                citation: None,
+                description: None,
             },
         }
     }

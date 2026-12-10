@@ -92,6 +92,10 @@ pub struct LexiconMetadata {
     pub license: String,
     pub version: String,
     pub url: Option<String>,
+    /// `Lexicon/@citation`, how to cite the lexicon. `None` leaves the attribute out.
+    pub citation: Option<String>,
+    /// `Lexicon/@dc:description`. `None` leaves the attribute out.
+    pub description: Option<String>,
     /// `Lexicon/@confidenceScore`. `None` leaves the attribute out (the DTD defaults it to 1.0).
     pub confidence: Option<f64>,
     /// The schema version to write. See [`LmfVersion`].

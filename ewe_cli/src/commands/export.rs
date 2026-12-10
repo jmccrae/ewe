@@ -38,6 +38,12 @@ pub(crate) enum ExportFormat {
         /// The `Lexicon/@url` project homepage
         #[arg(long)]
         url: Option<String>,
+        /// The `Lexicon/@citation`: the publication to cite for this lexicon
+        #[arg(long)]
+        citation: Option<String>,
+        /// The `Lexicon/@dc:description`: a short description of the lexicon
+        #[arg(long)]
+        description: Option<String>,
         /// The `Lexicon/@confidenceScore` (0.0-1.0). Omitted from the document if not given,
         /// which WN-LMF treats as 1.0
         #[arg(long, value_parser = parse_confidence)]

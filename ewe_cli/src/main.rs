@@ -186,6 +186,8 @@ fn main() {
                     license,
                     version,
                     url,
+                    citation,
+                    description,
                     confidence,
                     lmf_version,
                     names,
@@ -200,6 +202,8 @@ fn main() {
                 license: license.clone(),
                 version: version.clone(),
                 url: url.clone(),
+                citation: citation.clone(),
+                description: description.clone(),
                 confidence: *confidence,
                 lmf_version: *lmf_version,
             };
@@ -243,6 +247,9 @@ fn main() {
                     license: license.clone(),
                     version: version.clone(),
                     url: url.clone().or_else(|| Some(site.clone())),
+                    // Only the XML export takes these.
+                    citation: None,
+                    description: None,
                     // RDF has nowhere to put a lexicon-level confidence.
                     confidence: None,
                     lmf_version: Default::default(),
