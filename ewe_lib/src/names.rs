@@ -620,6 +620,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
         let xml = |mode| {
             let wn = restrict_names(&fixture(), mode).unwrap();
@@ -651,6 +653,8 @@ mod tests {
             license: "https://creativecommons.org/licenses/by/4.0".to_string(),
             version: "1".to_string(),
             url: None,
+            citation: None,
+            description: None,
         };
         let sorted_lines = |wn: &dyn Fn(&mut Vec<u8>)| {
             let mut out = Vec::new();

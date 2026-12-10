@@ -33,6 +33,8 @@ pub(crate) fn run(path: &Path) {
         version: input_with_default("Version", "1"),
         email: input_optional("Contact email"),
         url: input_optional("Source/homepage URL"),
+        citation: None,
+        description: None,
         confidence: None,
         lmf_version: Default::default(),
     };
