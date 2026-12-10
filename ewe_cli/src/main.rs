@@ -225,6 +225,7 @@ fn main() {
                     ref path,
                     format,
                     site,
+                    id_prefix,
                     label,
                     language,
                     email,
@@ -238,9 +239,7 @@ fn main() {
                 format: format.clone().into(),
                 site: site.clone(),
                 metadata: LexiconMetadata {
-                    // Unused by the RDF export (its URIs are built from bare lemma/synset
-                    // ids, not a `Lexicon/@id` prefix) - not exposed as a CLI flag.
-                    id_prefix: String::new(),
+                    id_prefix: id_prefix.clone(),
                     label: label.clone(),
                     language: language.clone(),
                     email: email.clone(),

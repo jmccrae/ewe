@@ -89,10 +89,13 @@ pub(crate) enum ExportFormat {
         /// The RDF serialization to write
         #[arg(long, value_enum, default_value_t = RdfSyntax::Turtle)]
         format: RdfSyntax,
-        /// Base URI resources (`{site}synset/...`, `{site}lemma/...`) are built under, and the
+        /// Base URI resources (`{site}id/...`, `{site}lemma/...`) are built under, and the
         /// subject of the export's `lime:Lexicon` header
         #[arg(long, default_value = "https://en-word.net/")]
         site: String,
+        /// The prefix of synset ids in URIs (`{site}id/oewn-00001740-n`)
+        #[arg(long, default_value = "oewn")]
+        id_prefix: String,
         /// The `lime:Lexicon` header's `rdfs:label`
         #[arg(long, default_value = "Open English Wordnet")]
         label: String,

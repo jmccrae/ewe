@@ -1,9 +1,10 @@
 use super::{RdfExportError, RdfExportOptions};
-use crate::wordnet::{Lexicon, LexiconMetadata, MemberSynset, PosKey, SenseRelation, SynsetId, Synsets};
+use crate::wordnet::{
+    Lexicon, LexiconMetadata, MemberSynset, PartOfSpeech, PosKey, SenseRelation, SynsetId, Synsets,
+};
 use oxrdf::vocab::rdf;
 use oxrdf::*;
 use oxrdfio::{RdfSerializer, WriterQuadSerializer};
-use percent_encoding::{utf8_percent_encode, CONTROLS};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, RdfExportError>;
@@ -37,6 +38,9 @@ pub fn write_lexicon_rdf_subset(
     write_rdf(synsets, frames, options, false)
 }
 
+/// Base URI of the Collaborative Interlingual Index
+const ILI_BASE: &str = "http://globalwordnet.org/cili/";
+
 /// Per-(lemma, pos) accumulator for the entry-declaration pass: every synset the entry has a
 /// sense in (for `ontolex:sense` links) and the union of subcat frame ids across those senses
 /// (for `synsem:synBehavior` links).
@@ -59,7 +63,7 @@ fn write_rdf(
         .with_prefix("rdf", "http://www.w3.org/1999/02/22-rdf-syntax-ns#")?
         .with_prefix("cc", "http://creativecommons.org/ns#")?
         .with_prefix("dc", "http://purl.org/dc/terms/")?
-        .with_prefix("iliid", "http://ili.globalwordnet.org/ili/")?
+        .with_prefix("iliid", ILI_BASE)?
         .with_prefix("lime", "http://www.w3.org/ns/lemon/lime#")?
         .with_prefix("ontolex", "http://www.w3.org/ns/lemon/ontolex#")?
         .with_prefix("owl", "http://www.w3.org/2002/07/owl#")?
@@ -72,9 +76,8 @@ fn write_rdf(
         .with_prefix("wikidata", "http://www.wikidata.org/entity/")?
         .with_prefix("wordnet", site)?
         .with_prefix("wordnetlicense", &metadata.license)?
-        .with_prefix("wordnetlemma", &section_uri(site, "lemma"))?
-        .with_prefix("wordnetsynset", &section_uri(site, "synset"))?
-        .with_prefix("wordnetframe", &section_uri(site, "frame"))?
+        .with_prefix("wnlemma", &section_uri(site, "lemma"))?
+        .with_prefix("wnid", &section_uri(site, "id"))?
         .for_writer(Vec::new());
 
     // Sort synsets by id so a whole-lexicon export (built from a `HashMap`-backed `Lexicon`
@@ -91,7 +94,7 @@ fn write_rdf(
     for synset in &synsets_sorted {
         for member in &synset.members {
             let acc = entries
-                .entry((member.lemma.clone(), member.poskey.clone()))
+                .entry((member.lemma.clone(), entry_poskey(&member.poskey, &synset.part_of_speech)))
                 .or_default();
             acc.synset_ids.push(synset.id.as_str());
             acc.subcat.extend(member.sense.subcat.iter().map(|s| s.as_str()));
@@ -101,6 +104,7 @@ fn write_rdf(
         write_entry_triples(
             &mut serializer,
             site,
+            &metadata.id_prefix,
             &metadata.language,
             lemma,
             poskey,
@@ -113,17 +117,17 @@ fn write_rdf(
     // relations, ...) - unchanged in shape from a single-synset export, since senses are
     // already unique to their own synset and can't be duplicated this way.
     for synset in &synsets_sorted {
-        write_synset_triples(&mut serializer, site, synset)?;
+        write_synset_triples(&mut serializer, site, &metadata.id_prefix, synset)?;
     }
 
     // The frame table is shared/global, not per-entry - like `LexicalEntry` declarations,
     // write each frame's `rdfs:label` exactly once regardless of how many entries reference it.
-    write_frame_triples(&mut serializer, site, frames)?;
+    write_frame_triples(&mut serializer, frames)?;
 
     if with_header {
         let entry_uris: Vec<NamedNode> = entries
             .keys()
-            .map(|(lemma, poskey)| build_url(site, "lemma", &lemma_id(lemma, poskey), None))
+            .map(|(lemma, poskey)| entry_url(site, lemma, poskey))
             .collect::<Result<_>>()?;
         write_lexicon_header(
             &mut serializer,
@@ -204,13 +208,14 @@ fn write_lexicon_header<W: std::io::Write>(
 fn write_entry_triples<W: std::io::Write>(
     serializer: &mut WriterQuadSerializer<W>,
     site: &str,
+    id_prefix: &str,
     language: &str,
     lemma: &str,
     poskey: &PosKey,
     synset_ids: &[&str],
     subcat: &BTreeSet<&str>,
 ) -> Result<()> {
-    let entry = build_url(site, "lemma", &lemma_id(lemma, poskey), None)?;
+    let entry = entry_url(site, lemma, poskey)?;
     let pos = poskey
         .to_part_of_speech()
         .map(|pos| pos.long_pos())
@@ -218,7 +223,7 @@ fn write_entry_triples<W: std::io::Write>(
     serializer.serialize_triple(TripleRef::new(&entry, rdf::TYPE, &ontolex("LexicalEntry")?))?;
     // `ontolex:canonicalForm`'s range is `ontolex:Form`, not a literal - the written
     // representation itself hangs off that `Form` resource as `ontolex:writtenRep`.
-    let canonical_form = build_url(site, "lemma", &lemma_id(lemma, poskey), Some("canonicalForm"))?;
+    let canonical_form = NamedNode::new(format!("{}-lemma", entry.as_str()))?;
     serializer.serialize_triple(TripleRef::new(&entry, &ontolex("canonicalForm")?, &canonical_form))?;
     serializer.serialize_triple(TripleRef::new(&canonical_form, rdf::TYPE, &ontolex("Form")?))?;
     serializer.serialize_triple(TripleRef::new(
@@ -228,11 +233,11 @@ fn write_entry_triples<W: std::io::Write>(
     ))?;
     serializer.serialize_triple(TripleRef::new(&entry, &wn("partOfSpeech")?, &wn(pos)?))?;
     for synset_id in synset_ids {
-        let sense = build_url(site, "lemma", &lemma_id(lemma, poskey), Some(synset_id))?;
+        let sense = sense_url(site, id_prefix, lemma, synset_id)?;
         serializer.serialize_triple(TripleRef::new(&entry, &ontolex("sense")?, &sense))?;
     }
     for code in subcat {
-        let frame = build_url(site, "frame", code, None)?;
+        let frame = frame_node(code);
         serializer.serialize_triple(TripleRef::new(&entry, &synsem("synBehavior")?, &frame))?;
     }
     Ok(())
@@ -243,18 +248,21 @@ fn write_entry_triples<W: std::io::Write>(
 /// `wordnet::xml::writer` emits every `SyntacticBehaviour` regardless of use.
 fn write_frame_triples<W: std::io::Write>(
     serializer: &mut WriterQuadSerializer<W>,
-    site: &str,
     frames: &[(String, String)],
 ) -> Result<()> {
     for (id, label) in frames {
-        let frame = build_url(site, "frame", id, None)?;
         serializer.serialize_triple(TripleRef::new(
-            &frame,
+            &frame_node(id),
             &rdfs("label")?,
             LiteralRef::new_language_tagged_literal_unchecked(label, "en"),
         ))?;
     }
     Ok(())
+}
+
+/// Frames have no URI of their own (nothing would resolve it), so they are blank nodes
+fn frame_node(code: &str) -> BlankNode {
+    BlankNode::new_unchecked(blank_node_label(&format!("frame-{}", code)))
 }
 
 /// Writes the direct `wn:{rel_name}` triple between a sense and its relation target, plus the
@@ -316,6 +324,7 @@ fn write_synset_relation_triples<W: std::io::Write>(
 fn write_synset_triples<W: std::io::Write>(
     serializer: &mut WriterQuadSerializer<W>,
     site: &str,
+    id_prefix: &str,
     synset: &MemberSynset,
 ) -> Result<()> {
     macro_rules! triple {
@@ -336,15 +345,10 @@ fn write_synset_triples<W: std::io::Write>(
         };
     }
 
-    let ss = build_url(site, "synset", synset.id.as_str(), None)?;
+    let ss = synset_url(site, id_prefix, synset.id.as_str())?;
 
     for member in &synset.members {
-        let sense = build_url(
-            site,
-            "lemma",
-            &lemma_id(&member.lemma, &member.poskey),
-            Some(synset.id.as_str()),
-        )?;
+        let sense = sense_url(site, id_prefix, &member.lemma, synset.id.as_str())?;
         triple!(&sense, rdf::TYPE, &ontolex("LexicalSense")?);
         triple!(&sense, &ontolex("isLexicalizedSenseOf")?, &ss);
         macro_rules! sense_rel {
@@ -366,14 +370,11 @@ fn write_synset_triples<W: std::io::Write>(
                     // domain_topic/domain_region/exemplifies/other can target
                     // either a sense or a bare synset; when there's no
                     // specific sense, link straight to the synset resource.
-                    let target = match (&rel.target_lemma, &rel.target_poskey) {
-                        (Some(target_lemma), Some(target_poskey)) => build_url(
-                            site,
-                            "lemma",
-                            &lemma_id(target_lemma, target_poskey),
-                            Some(rel.target_synset.as_str()),
-                        )?,
-                        _ => build_url(site, "synset", rel.target_synset.as_str(), None)?,
+                    let target = match &rel.target_lemma {
+                        Some(target_lemma) => {
+                            sense_url(site, id_prefix, target_lemma, rel.target_synset.as_str())?
+                        }
+                        None => synset_url(site, id_prefix, rel.target_synset.as_str())?,
                     };
                     write_sense_relation_triples(
                         serializer,
@@ -397,43 +398,43 @@ fn write_synset_triples<W: std::io::Write>(
         sense_rel!(similar_sense, "similar");
         sense_rel!(collocation, "collocation");
         sense_rel!(participle, "participle");
-        sense_rel!(is_participle_of, "isParticipleOf");
+        sense_rel!(is_participle_of, "is_participle_of");
         sense_rel!(pertainym, "pertainym");
         sense_rel!(derivation, "derivation");
-        sense_rel!(domain_topic_sense, "domainTopic");
-        sense_rel!(has_domain_topic_sense, "hasDomainTopic");
-        sense_rel!(domain_region_sense, "domainRegion");
-        sense_rel!(has_domain_region_sense, "hasDomainRegion");
+        sense_rel!(domain_topic_sense, "domain_topic");
+        sense_rel!(has_domain_topic_sense, "has_domain_topic");
+        sense_rel!(domain_region_sense, "domain_region");
+        sense_rel!(has_domain_region_sense, "has_domain_region");
         sense_rel!(exemplifies_sense, "exemplifies");
-        sense_rel!(is_exemplified_by_sense, "isExemplifiedBy");
+        sense_rel!(is_exemplified_by_sense, "is_exemplified_by");
         sense_rel!(agent, "agent");
-        sense_rel!(is_agent_of, "isAgentOf");
+        sense_rel!(is_agent_of, "is_agent_of");
         sense_rel!(material, "material");
-        sense_rel!(is_material_of, "isMaterialOf");
+        sense_rel!(is_material_of, "is_material_of");
         sense_rel!(event, "event");
-        sense_rel!(is_event_of, "isEventOf");
+        sense_rel!(is_event_of, "is_event_of");
         sense_rel!(instrument, "instrument");
-        sense_rel!(is_instrument_of, "isInstrumentOf");
+        sense_rel!(is_instrument_of, "is_instrument_of");
         sense_rel!(location, "location");
-        sense_rel!(is_location_of, "isLocationOf");
-        sense_rel!(by_means_of, "byMeansOf");
-        sense_rel!(is_by_means_of, "isByMeansOf");
+        sense_rel!(is_location_of, "is_location_of");
+        sense_rel!(by_means_of, "by_means_of");
+        sense_rel!(is_by_means_of, "is_by_means_of");
         sense_rel!(undergoer, "undergoer");
-        sense_rel!(is_undergoer_of, "isUndergoerOf");
+        sense_rel!(is_undergoer_of, "is_undergoer_of");
         sense_rel!(property, "property");
-        sense_rel!(is_property_of, "isPropertyOf");
+        sense_rel!(is_property_of, "is_property_of");
         sense_rel!(result, "result");
-        sense_rel!(is_result_of, "isResultOf");
+        sense_rel!(is_result_of, "is_result_of");
         sense_rel!(state, "state");
-        sense_rel!(is_state_of, "isStateOf");
+        sense_rel!(is_state_of, "is_state_of");
         sense_rel!(uses, "uses");
-        sense_rel!(is_used_by, "isUsedBy");
+        sense_rel!(is_used_by, "is_used_by");
         sense_rel!(destination, "destination");
-        sense_rel!(is_destination_of, "isDestinationOf");
-        sense_rel!(body_part, "bodyPart");
-        sense_rel!(is_body_part_of, "isBodyPartOf");
+        sense_rel!(is_destination_of, "is_destination_of");
+        sense_rel!(body_part, "body_part");
+        sense_rel!(is_body_part_of, "is_body_part_of");
         sense_rel!(vehicle, "vehicle");
-        sense_rel!(is_vehicle_of, "isVehicleOf");
+        sense_rel!(is_vehicle_of, "is_vehicle_of");
     }
 
     triple!(&ss, rdf::TYPE, &ontolex("LexicalConcept")?);
@@ -486,7 +487,7 @@ fn write_synset_triples<W: std::io::Write>(
             let mut rels: Vec<&SynsetId> = synset.$rel_type.iter().collect();
             rels.sort();
             for (i, rel) in rels.iter().enumerate() {
-                let target = build_url(site, "synset", rel.as_str(), None)?;
+                let target = synset_url(site, id_prefix, rel.as_str())?;
                 write_synset_relation_triples(
                     serializer,
                     &ss,
@@ -500,29 +501,29 @@ fn write_synset_triples<W: std::io::Write>(
     synset_rel!(also, "also");
     synset_rel!(attribute, "attribute");
     synset_rel!(causes, "causes");
-    synset_rel!(is_caused_by, "isCausedBy");
-    synset_rel!(domain_region, "domainRegion");
-    synset_rel!(has_domain_region, "hasDomainRegion");
-    synset_rel!(domain_topic, "domainTopic");
-    synset_rel!(has_domain_topic, "hasDomainTopic");
+    synset_rel!(is_caused_by, "is_caused_by");
+    synset_rel!(domain_region, "domain_region");
+    synset_rel!(has_domain_region, "has_domain_region");
+    synset_rel!(domain_topic, "domain_topic");
+    synset_rel!(has_domain_topic, "has_domain_topic");
     synset_rel!(exemplifies, "exemplifies");
-    synset_rel!(is_exemplified_by, "isExemplifiedBy");
+    synset_rel!(is_exemplified_by, "is_exemplified_by");
     synset_rel!(entails, "entails");
-    synset_rel!(is_entailed_by, "isEntailedBy");
+    synset_rel!(is_entailed_by, "is_entailed_by");
     synset_rel!(hypernym, "hypernym");
     synset_rel!(hyponym, "hyponym");
-    synset_rel!(instance_hypernym, "instanceHypernym");
-    synset_rel!(instance_hyponym, "instanceHyponym");
-    synset_rel!(mero_location, "meroLocation");
-    synset_rel!(holo_location, "holoLocation");
-    synset_rel!(mero_member, "meroMember");
-    synset_rel!(holo_member, "holoMember");
-    synset_rel!(mero_part, "meroPart");
-    synset_rel!(holo_part, "holoPart");
-    synset_rel!(mero_portion, "meroPortion");
-    synset_rel!(holo_portion, "holoPortion");
-    synset_rel!(mero_substance, "meroSubstance");
-    synset_rel!(holo_substance, "holoSubstance");
+    synset_rel!(instance_hypernym, "instance_hypernym");
+    synset_rel!(instance_hyponym, "instance_hyponym");
+    synset_rel!(mero_location, "mero_location");
+    synset_rel!(holo_location, "holo_location");
+    synset_rel!(mero_member, "mero_member");
+    synset_rel!(holo_member, "holo_member");
+    synset_rel!(mero_part, "mero_part");
+    synset_rel!(holo_part, "holo_part");
+    synset_rel!(mero_portion, "mero_portion");
+    synset_rel!(holo_portion, "holo_portion");
+    synset_rel!(mero_substance, "mero_substance");
+    synset_rel!(holo_substance, "holo_substance");
     synset_rel!(meronym, "meronym");
     synset_rel!(holonym, "holonym");
     synset_rel!(similar, "similar");
@@ -559,10 +560,7 @@ fn dc(id: &str) -> Result<NamedNode> {
 }
 
 fn ili(id: &str) -> Result<NamedNode> {
-    Ok(NamedNode::new(format!(
-        "http://ili.globalwordnet.org/ili/{}",
-        id
-    ))?)
+    Ok(NamedNode::new(format!("{}{}", ILI_BASE, id))?)
 }
 
 fn owl(id: &str) -> Result<NamedNode> {
@@ -618,21 +616,6 @@ fn synsem(id: &str) -> Result<NamedNode> {
     ))?)
 }
 
-const FRAGMENT_ENCODE_SET: &percent_encoding::AsciiSet = &CONTROLS.add(b'%').add(b'#');
-const PATH_ENCODE_SET: &percent_encoding::AsciiSet = &CONTROLS
-    .add(b'/')
-    .add(b'#')
-    .add(b'?')
-    .add(b'&')
-    .add(b'=')
-    .add(b'+')
-    .add(b'$')
-    .add(b',')
-    .add(b';')
-    .add(b':')
-    .add(b'@')
-    .add(b' ');
-
 fn section_uri(site: &str, section: &str) -> String {
     if site.ends_with("/") {
         format!("{}{}/", site, section)
@@ -641,16 +624,76 @@ fn section_uri(site: &str, section: &str) -> String {
     }
 }
 
-fn build_url(site: &str, section: &str, id: &str, fragment: Option<&str>) -> Result<NamedNode> {
-    let site = section_uri(site, section);
-    let mut url = format!("{}{}", site, utf8_percent_encode(id, PATH_ENCODE_SET));
-    if let Some(fragment) = fragment {
-        url.push_str(&format!(
-            "#{}",
-            utf8_percent_encode(fragment, FRAGMENT_ENCODE_SET)
-        ));
+/// Percent-encodes the characters of a lemma that may not appear in an IRI path segment or
+/// fragment. Everything else, including `/`, `'` and non-ASCII letters, is kept as it is.
+fn escape_iri(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c.is_ascii_control() || " \"#%<>?[\\]^`{|}".contains(c) {
+            out.push_str(&format!("%{:02X}", c as u32));
+        } else {
+            out.push(c);
+        }
     }
-    Ok(NamedNode::new(url)?)
+    out
+}
+
+/// `{site}id/{prefix}-{synset}`, e.g. `https://en-word.net/id/oewn-00001740-n`
+fn synset_url(site: &str, id_prefix: &str, synset_id: &str) -> Result<NamedNode> {
+    Ok(NamedNode::new(format!(
+        "{}{}",
+        section_uri(site, "id"),
+        prefixed_id(id_prefix, synset_id)
+    ))?)
+}
+
+fn prefixed_id(id_prefix: &str, synset_id: &str) -> String {
+    if id_prefix.is_empty() {
+        synset_id.to_string()
+    } else {
+        format!("{}-{}", id_prefix, synset_id)
+    }
+}
+
+/// `{site}lemma/{lemma}#{lemma}-{pos}`, e.g. `https://en-word.net/lemma/dog#dog-n`. Where there
+/// are several entries for one part of speech, the path carries it too:
+/// `.../lemma/bass-n#bass-n-1`.
+fn entry_url(site: &str, lemma: &str, poskey: &PosKey) -> Result<NamedNode> {
+    let lemma = escape_iri(&lemma.replace(' ', "_"));
+    let key = poskey.as_str();
+    let path = match key.split_once('-') {
+        Some((pos, _)) => format!("{}-{}", lemma, pos),
+        None => lemma.clone(),
+    };
+    Ok(NamedNode::new(format!(
+        "{}{}#{}-{}",
+        section_uri(site, "lemma"),
+        path,
+        lemma,
+        key
+    ))?)
+}
+
+/// `{site}lemma/{lemma}#{lemma}-{prefix}-{synset}`, e.g.
+/// `https://en-word.net/lemma/dog#dog-oewn-02086723-n`
+fn sense_url(site: &str, id_prefix: &str, lemma: &str, synset_id: &str) -> Result<NamedNode> {
+    let lemma = escape_iri(&lemma.replace(' ', "_"));
+    Ok(NamedNode::new(format!(
+        "{}{}#{}-{}",
+        section_uri(site, "lemma"),
+        lemma,
+        lemma,
+        prefixed_id(id_prefix, synset_id)
+    ))?)
+}
+
+/// Adjective entries cover both head and satellite synsets, but in RDF the senses in satellite
+/// synsets belong to a separate entry with part of speech `s`
+fn entry_poskey(poskey: &PosKey, synset_pos: &PartOfSpeech) -> PosKey {
+    match poskey.as_str().strip_prefix('a') {
+        Some(rest) if *synset_pos == PartOfSpeech::s => PosKey::new(&format!("s{}", rest)),
+        _ => poskey.clone(),
+    }
 }
 
 pub(crate) fn lemma_id(lemma: &str, pos_key: &PosKey) -> String {
@@ -825,31 +868,57 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_build_url_without_fragment() {
-        let result = build_url("https://example.com", "synset", "12345-n", None).unwrap();
-        assert_eq!(result.as_str(), "https://example.com/synset/12345-n");
-    }
+    const SITE: &str = "https://en-word.net/";
 
+    // These are the URIs of the OEWN releases up to 2025, which must not change
     #[test]
-    fn test_build_url_with_fragment() {
-        let result = build_url("https://example.com", "lemma", "dog-n", Some("12345-n")).unwrap();
-        assert_eq!(result.as_str(), "https://example.com/lemma/dog-n#12345-n");
-    }
-
-    #[test]
-    fn test_build_url_encoding() {
-        let result = build_url(
-            "https://example.com",
-            "synset",
-            "test id",
-            Some("test#fragment"),
-        )
-        .unwrap();
+    fn test_synset_url() {
         assert_eq!(
-            result.as_str(),
-            "https://example.com/synset/test%20id#test%23fragment"
+            synset_url(SITE, "oewn", "02086723-n").unwrap().as_str(),
+            "https://en-word.net/id/oewn-02086723-n"
         );
+    }
+
+    #[test]
+    fn test_entry_and_sense_urls() {
+        let entry = |lemma, key| entry_url(SITE, lemma, &PosKey::new(key)).unwrap().into_string();
+        assert_eq!(entry("dog", "n"), "https://en-word.net/lemma/dog#dog-n");
+        assert_eq!(entry("give up", "v"), "https://en-word.net/lemma/give_up#give_up-v");
+        assert_eq!(entry("bass", "n-1"), "https://en-word.net/lemma/bass-n#bass-n-1");
+        assert_eq!(entry("24/7", "n"), "https://en-word.net/lemma/24/7#24/7-n");
+        assert_eq!(entry("Señor", "n"), "https://en-word.net/lemma/Señor#Señor-n");
+        assert_eq!(entry("'hood", "n"), "https://en-word.net/lemma/'hood#'hood-n");
+        assert_eq!(entry("100% #1?", "n"), "https://en-word.net/lemma/100%25_%231%3F#100%25_%231%3F-n");
+        assert_eq!(
+            sense_url(SITE, "oewn", "bass", "02806515-n").unwrap().as_str(),
+            "https://en-word.net/lemma/bass#bass-oewn-02806515-n"
+        );
+    }
+
+    #[test]
+    fn test_satellite_senses_have_their_own_entry() {
+        let key = |k, pos| entry_poskey(&PosKey::new(k), &pos).as_str().to_string();
+        assert_eq!(key("a", PartOfSpeech::s), "s");
+        assert_eq!(key("a-1", PartOfSpeech::s), "s-1");
+        assert_eq!(key("a", PartOfSpeech::a), "a");
+        assert_eq!(key("n", PartOfSpeech::n), "n");
+    }
+
+    #[test]
+    fn test_relation_names_and_ili_follow_the_schema() {
+        let mut synset = test_synset(
+            SynsetId::new_owned("00000001-n".to_string()),
+            "noun.test".to_string(),
+            vec!["test".to_string()],
+            PartOfSpeech::n,
+        );
+        synset.holo_member = vec![SynsetId::new_owned("00000002-n".to_string())].into();
+        synset.ili = Some(crate::wordnet::ILIID::new("i1"));
+        let mut options = test_options(RdfFormat::NTriples);
+        options.metadata.id_prefix = "oewn".to_string();
+        let rdf = String::from_utf8(write_lexicon_rdf_subset(&[synset], &[], &options).unwrap()).unwrap();
+        assert!(rdf.contains("<https://globalwordnet.github.io/schemas/wn#holo_member>"), "{rdf}");
+        assert!(rdf.contains("<http://globalwordnet.org/cili/i1>"), "{rdf}");
     }
 
     #[test]
@@ -992,8 +1061,8 @@ mod tests {
         assert!(rdf_string.contains("wn:hyponym"), "missing wn:hyponym, got:\n{}", rdf_string);
         assert!(rdf_string.contains("wn:holonym"), "missing wn:holonym, got:\n{}", rdf_string);
         assert!(
-            rdf_string.contains("wn:hasDomainTopic"),
-            "missing wn:hasDomainTopic, got:\n{}",
+            rdf_string.contains("wn:has_domain_topic"),
+            "missing wn:has_domain_topic, got:\n{}",
             rdf_string
         );
     }
@@ -1031,7 +1100,7 @@ mod tests {
         let rdf_string = String::from_utf8_lossy(&rdf_data);
 
         assert!(
-            rdf_string.contains("lime:entry wordnetlemma:dog-n"),
+            rdf_string.contains("lime:entry wnlemma:dog\\#dog-n"),
             "missing lime:entry link, got:\n{}",
             rdf_string
         );
@@ -1088,7 +1157,7 @@ mod tests {
         assert!(rdf_string.contains("vartrans:category wn:hypernym"), "got:\n{}", rdf_string);
         assert!(rdf_string.contains("vartrans:target"), "got:\n{}", rdf_string);
         // still keeps the direct triple too
-        assert!(rdf_string.contains("wn:hypernym wordnetsynset:00000002-n"), "got:\n{}", rdf_string);
+        assert!(rdf_string.contains("wn:hypernym wnid:00000002-n"), "got:\n{}", rdf_string);
     }
 
     #[test]
@@ -1110,7 +1179,7 @@ mod tests {
         let rdf_string = String::from_utf8_lossy(&rdf_data);
 
         assert!(
-            rdf_string.contains("synsem:synBehavior wordnetframe:vtai"),
+            rdf_string.contains("synsem:synBehavior _:frame-vtai"),
             "got:\n{}",
             rdf_string
         );
