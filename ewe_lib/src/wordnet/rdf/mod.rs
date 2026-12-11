@@ -25,12 +25,12 @@ use super::xml::LexiconMetadata;
 /// `crate::wordnet::xml::LexiconMetadata` for the `lime:Lexicon` header's general
 /// metadata (`label`/`language`/`email`/`license`/`version`/`url` - see
 /// <https://globalwordnet.github.io/schemas/#rdf> for the exact properties each maps to)
-/// rather than duplicating those fields - `id_prefix` is carried but unused here, since RDF
-/// URIs are built from bare lemma/synset ids, not a `Lexicon/@id` prefix.
+/// rather than duplicating those fields. `id_prefix` is used in synset and sense URIs
+/// (`{site}id/{id_prefix}-00001740-n`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RdfExportOptions {
     pub format: RdfFormat,
-    /// Base URI resources (`{site}synset/...`, `{site}lemma/...`) are built under, and the
+    /// Base URI resources (`{site}id/...`, `{site}lemma/...`) are built under, and the
     /// subject of the whole-lexicon export's `lime:Lexicon` header.
     pub site: String,
     pub metadata: LexiconMetadata,

@@ -5,7 +5,6 @@
 //! `ewe_lib::wordnet::rdf` - this module is just the HTTP-routing/content-negotiation layer on
 //! top of it.
 
-// TODO : URLs need to have a short prefix (oewn-00001740-n) instead of just ID 00001740-n
 use crate::dioxus_fullstack::response::IntoResponse;
 use crate::dioxus_fullstack::{body::Body, http::Response, HeaderMap, Redirect};
 use dioxus::prelude::*;
@@ -22,7 +21,7 @@ fn rdf_export_options(format: RdfFormat) -> RdfExportOptions {
         format,
         site: "https://en-word.net/".to_owned(),
         metadata: LexiconMetadata {
-            id_prefix: String::new(),
+            id_prefix: crate::db::read_settings().id_prefix.clone(),
             label: "Open English Wordnet".to_owned(),
             language: "en".to_owned(),
             email: None,
@@ -184,8 +183,63 @@ async fn synset_serialized(id: String, format: RdfFormat, format_path: &str) -> 
     }
 }
 
-#[get("/lemma/{lemma}", headers : HeaderMap)]
+/// The lemmas a `/lemma/...` path may stand for, most literal first. In RDF URIs spaces are
+/// written as `_`, and a word with several entries for one part of speech has it in the path
+/// (`/lemma/bass-n#bass-n-1`).
+fn lemma_candidates(path: &str) -> Vec<String> {
+    let mut paths = vec![path];
+    if let Some((base, "n" | "v" | "a" | "r" | "s")) = path.rsplit_once('-') {
+        paths.push(base);
+    }
+    let mut candidates = Vec::new();
+    for p in paths {
+        candidates.push(p.to_string());
+        if p.contains('_') {
+            candidates.push(p.replace('_', " "));
+        }
+    }
+    candidates
+}
+
+/// The lemma a `/lemma/...` path refers to, or `None` if there is no such word
+pub(crate) fn resolve_lemma_path(path: &str) -> Result<Option<String>> {
+    let Ok(lexicon) = crate::db::read_lexicon() else {
+        return Ok(None);
+    };
+    for candidate in lemma_candidates(path) {
+        if !lexicon.entry_by_lemma(&candidate)?.is_empty() {
+            return Ok(Some(candidate));
+        }
+    }
+    Ok(None)
+}
+
+/// Percent-encodes a lemma for a redirect target. `/` is kept, as proxies commonly reject `%2F`.
+fn encode_lemma(lemma: &str) -> String {
+    let mut out = String::with_capacity(lemma.len());
+    for b in lemma.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~'()/,+!*".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+fn lemma_not_found() -> Response<Body> {
+    Response::builder()
+        .status(404)
+        .body(Body::from("Lemma not found"))
+        .unwrap()
+}
+
+#[get("/lemma/*lemma", headers : HeaderMap)]
 pub async fn lemma_negotiated(lemma: String) -> Result<Response<Body>> {
+    let Some(lemma) = resolve_lemma_path(&lemma)? else {
+        return Ok(lemma_not_found());
+    };
+    let lemma = encode_lemma(&lemma);
     let content_type = negotiate(headers);
     let response = match content_type {
         ContentType::HTML => Redirect::to(&format!("/view/lemma/{}", lemma)).into_response(),
@@ -197,12 +251,12 @@ pub async fn lemma_negotiated(lemma: String) -> Result<Response<Body>> {
     Ok(response)
 }
 
-#[get("/rdf/lemma/{lemma}")]
+#[get("/rdf/lemma/*lemma")]
 pub async fn lemma_rdf(lemma: String) -> Result<Response<Body>> {
     lemma_serialized(lemma, RdfFormat::RdfXml).await
 }
 
-#[get("/ttl/lemma/{lemma}")]
+#[get("/ttl/lemma/*lemma")]
 pub async fn lemma_ttl(lemma: String) -> Result<Response<Body>> {
     lemma_serialized(lemma, RdfFormat::Turtle).await
 }
@@ -213,10 +267,7 @@ async fn lemma_serialized(lemma: String, format: RdfFormat) -> Result<Response<B
             .header("Content-Type", format.media_type())
             .body(Body::from(rdf_data))
             .unwrap()),
-        Ok(None) => Ok(Response::builder()
-            .status(404)
-            .body(Body::from("Lemma not found"))
-            .unwrap()),
+        Ok(None) => Ok(lemma_not_found()),
         Err(e) => Ok(Response::builder()
             .status(500)
             .body(Body::from(format!("Internal server error: {}", e)))
@@ -225,7 +276,10 @@ async fn lemma_serialized(lemma: String, format: RdfFormat) -> Result<Response<B
 }
 
 fn lemma_rdf_bytes(lemma: &str, format: RdfFormat) -> Result<Option<Vec<u8>>> {
-    let member_synsets = resolve_lemma_synsets(lemma)?;
+    let Some(lemma) = resolve_lemma_path(lemma)? else {
+        return Ok(None);
+    };
+    let member_synsets = resolve_lemma_synsets(&lemma)?;
     if member_synsets.is_empty() {
         return Ok(None);
     }
@@ -350,6 +404,21 @@ mod tests {
     #[test]
     fn test_strip_synset_id_prefix_none() {
         assert_eq!(strip_synset_id_prefix("00001740-n", "oewn"), None);
+    }
+
+    #[test]
+    fn test_lemma_candidates() {
+        assert_eq!(lemma_candidates("dog"), ["dog"]);
+        assert_eq!(lemma_candidates("give_up"), ["give_up", "give up"]);
+        assert_eq!(lemma_candidates("bass-n"), ["bass-n", "bass"]);
+        assert_eq!(lemma_candidates("grade-a"), ["grade-a", "grade"]);
+    }
+
+    #[test]
+    fn test_encode_lemma() {
+        assert_eq!(encode_lemma("24/7"), "24/7");
+        assert_eq!(encode_lemma("give up"), "give%20up");
+        assert_eq!(encode_lemma("Señor"), "Se%C3%B1or");
     }
 
     #[test]

@@ -56,6 +56,10 @@ enum Route {
         #[route("/view/lemma/:lemma")]
         ByLemma { lemma: String },
 
+        // Lemmas that contain a `/`, such as `24/7`
+        #[route("/view/lemma/:..parts")]
+        ByLemmaParts { parts: Vec<String> },
+
         #[route("/view/synset/:synset")]
         BySynset { synset: String },
 
@@ -413,6 +417,11 @@ async fn synset_view_redirects_and_404(
         }
         Some(backend::rdf::SynsetLookup::Found) | None => next.run(req).await,
     }
+}
+
+#[component]
+fn ByLemmaParts(parts: Vec<String>) -> Element {
+    rsx! { ByLemma { lemma: parts.join("/") } }
 }
 
 /// App is the main component of our app. Components are the building blocks of dioxus apps. Each component is a function

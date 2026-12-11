@@ -39,11 +39,14 @@ pub async fn synset_xml(id: String, version: Option<String>) -> Result<Response<
     }
 }
 
-#[get("/xml/lemma/{lemma}?{version}")]
+#[get("/xml/lemma/*lemma?{version}")]
 pub async fn lemma_xml(lemma: String, version: Option<String>) -> Result<Response<Body>> {
     let metadata = match metadata(&crate::db::read_settings(), version.as_deref()) {
         Ok(m) => m,
         Err(msg) => return Ok(bad_request(msg)),
+    };
+    let Some(lemma) = crate::backend::rdf::resolve_lemma_path(&lemma)? else {
+        return Ok(not_found("Lemma not found"));
     };
     match resolve_lemma_synsets(&lemma) {
         Ok(synsets) if synsets.is_empty() => Ok(not_found("Lemma not found")),
