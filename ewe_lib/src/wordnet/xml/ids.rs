@@ -146,6 +146,8 @@ pub fn escape_lemma(lemma: &str) -> String {
         match c {
             'A'..='Z' | 'a'..='z' | '0'..='9' | '.' | '-' => out.push(c),
             ' ' => out.push('_'),
+            // A literal underscore must not collide with the one used for a space
+            '_' => out.push_str("-lowbar-"),
             '(' => out.push_str("-lb-"),
             ')' => out.push_str("-rb-"),
             '\'' => out.push_str("-ap-"),
@@ -216,6 +218,12 @@ pub fn strip_prefix_id(prefix: &str, xml_id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_escape_lemma_underscore_does_not_collide_with_space() {
+        assert_eq!(escape_lemma("AH Mike"), "AH_Mike");
+        assert_eq!(escape_lemma("AH_Mike"), "AH-lowbar-Mike");
+    }
 
     #[test]
     fn test_escape_unescape_sense_key_round_trip() {

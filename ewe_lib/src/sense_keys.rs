@@ -94,7 +94,8 @@ lazy_static! {
 }
 
 lazy_static! {
-    static ref SENSE_ID_LEX_ID: Regex = Regex::new("^.*%\\d:\\d\\d:(\\d\\d):.*$").unwrap();
+    // The lex id is padded to two digits, but a very common name can need more
+    static ref SENSE_ID_LEX_ID: Regex = Regex::new("^.*%\\d:\\d\\d:(\\d{2,}):.*$").unwrap();
 }
 
 pub(crate) fn gen_lex_id<L: Lexicon>(wn: &L, lemma: &str) -> Result<i32> {
@@ -282,6 +283,14 @@ mod tests {
     use super::*;
     use crate::change_manager::{add_entry, ChangeList};
     use crate::wordnet::{Entry, LexiconHashMapBackend, PosKey};
+
+    #[test]
+    fn test_lex_id_above_99() {
+        assert_eq!(
+            extract_lex_id(&SenseId::new("bin_wang%1:99:101::".to_owned())),
+            101
+        );
+    }
 
     #[test]
     fn test_sense_key_1() {
