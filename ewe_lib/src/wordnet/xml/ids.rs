@@ -11,72 +11,96 @@
 //! how they were first assigned) while staying a no-op - and therefore still correct - on ids
 //! from other GWA projects that don't use this convention at all.
 
-/// Escape the punctuation in a sense key's lemma portion into an XML `Name`-safe form. Order
-/// matters: literal `-` is doubled to `--` *first*, so every other substitution below produces
-/// single-hyphen-delimited tokens (`-apos-`, `-colon-`, ...) that can never be confused with a
-/// real hyphen once escaped.
+/// The named escape tokens of OEWN's sense id scheme: `c` is written as `-token-`.
+const SENSE_KEY_ESCAPES: &[(char, &str)] = &[
+    ('\'', "apos"),
+    ('!', "excl"),
+    ('#', "num"),
+    ('$', "dollar"),
+    ('%', "percnt"),
+    ('&', "amp"),
+    ('(', "lpar"),
+    (')', "rpar"),
+    ('*', "ast"),
+    ('+', "plus"),
+    (',', "comma"),
+    ('/', "sol"),
+    ('{', "lbrace"),
+    ('|', "vert"),
+    ('}', "rbrace"),
+    ('~', "tilde"),
+    ('¢', "cent"),
+    ('£', "pound"),
+    ('§', "sect"),
+    ('©', "copy"),
+    ('®', "reg"),
+    ('°', "deg"),
+    ('´', "acute"),
+    ('¶', "para"),
+    ('º', "ordm"),
+    (':', "colon"),
+];
+
+/// Escape the punctuation in a sense key's lemma portion into an XML `Name`-safe form. A literal
+/// `-` is doubled to `--`, so the single-hyphen-delimited tokens (`-apos-`, `-colon-`, ...) can
+/// never be confused with a real hyphen. Characters with a named token use it; any other
+/// character that is not legal in an XML `Name` (e.g. `?` or a curly quote) is written as a
+/// `-uXXXX-` hex escape, as in [`escape_lemma`].
 pub fn escape_sense_key(s: &str) -> String {
-    s.replace('-', "--")
-        .replace('\'', "-apos-")
-        .replace('!', "-excl-")
-        .replace('#', "-num-")
-        .replace('$', "-dollar-")
-        .replace('%', "-percnt-")
-        .replace('&', "-amp-")
-        .replace('(', "-lpar-")
-        .replace(')', "-rpar-")
-        .replace('*', "-ast-")
-        .replace('+', "-plus-")
-        .replace(',', "-comma-")
-        .replace('/', "-sol-")
-        .replace('{', "-lbrace-")
-        .replace('|', "-vert-")
-        .replace('}', "-rbrace-")
-        .replace('~', "-tilde-")
-        .replace('¢', "-cent-")
-        .replace('£', "-pound-")
-        .replace('§', "-sect-")
-        .replace('©', "-copy-")
-        .replace('®', "-reg-")
-        .replace('°', "-deg-")
-        .replace('´', "-acute-")
-        .replace('¶', "-para-")
-        .replace('º', "-ordm-")
-        .replace(':', "-colon-")
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '-' {
+            out.push_str("--");
+        } else if let Some((_, token)) = SENSE_KEY_ESCAPES.iter().find(|(e, _)| *e == c) {
+            out.push('-');
+            out.push_str(token);
+            out.push('-');
+        } else if c.is_ascii_alphanumeric() || c == '.' || is_xml_name_char(c) {
+            out.push(c);
+        } else {
+            out.push_str(&format!("-u{:04X}-", c as u32));
+        }
+    }
+    out
 }
 
-/// Inverse of [`escape_sense_key`]. The specific-token replacements must all run before the final
-/// `--` -> `-` collapse: two adjacent tokens (e.g. `'!` escapes to `-apos--excl-`) leave a `--`
-/// in the escaped string that is *not* an escaped literal hyphen, and would be corrupted by
-/// collapsing it too early.
+/// Inverse of [`escape_sense_key`]. Reads left to right, so that adjacent tokens (e.g. `'!`
+/// escapes to `-apos--excl-`) are not mistaken for an escaped literal hyphen. A hyphen that does
+/// not start a `--` or a known token is kept as it is.
 pub fn unescape_sense_key(s: &str) -> String {
-    s.replace("-apos-", "'")
-        .replace("-colon-", ":")
-        .replace("-excl-", "!")
-        .replace("-num-", "#")
-        .replace("-dollar-", "$")
-        .replace("-percnt-", "%")
-        .replace("-amp-", "&")
-        .replace("-lpar-", "(")
-        .replace("-rpar-", ")")
-        .replace("-ast-", "*")
-        .replace("-plus-", "+")
-        .replace("-comma-", ",")
-        .replace("-sol-", "/")
-        .replace("-lbrace-", "{")
-        .replace("-vert-", "|")
-        .replace("-rbrace-", "}")
-        .replace("-tilde-", "~")
-        .replace("-cent-", "¢")
-        .replace("-pound-", "£")
-        .replace("-sect-", "§")
-        .replace("-copy-", "©")
-        .replace("-reg-", "®")
-        .replace("-deg-", "°")
-        .replace("-acute-", "´")
-        .replace("-para-", "¶")
-        .replace("-ordm-", "º")
-        .replace("--", "-")
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('-') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(after_pair) = after.strip_prefix('-') {
+            out.push('-');
+            rest = after_pair;
+        } else if let Some((c, after_token)) = after
+            .split_once('-')
+            .and_then(|(token, tail)| Some((unescape_token(token)?, tail)))
+        {
+            out.push(c);
+            rest = after_token;
+        } else {
+            out.push('-');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The character a token (without its hyphens) stands for, if it is one.
+fn unescape_token(token: &str) -> Option<char> {
+    if let Some((c, _)) = SENSE_KEY_ESCAPES.iter().find(|(_, t)| *t == token) {
+        return Some(*c);
+    }
+    let hex = token.strip_prefix('u')?;
+    if !(4..=6).contains(&hex.len()) || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    char::from_u32(u32::from_str_radix(hex, 16).ok()?)
 }
 
 /// Maps a real sense key (`lemma%ss_type:lex_filenum:lex_id:head_word:head_id`) to a legal
@@ -207,6 +231,23 @@ mod tests {
             ".22-caliber",
         ] {
             assert_eq!(unescape_sense_key(&escape_sense_key(s)), s, "round trip of {s:?}");
+        }
+    }
+
+    #[test]
+    fn test_escape_sense_key_characters_illegal_in_xml_names() {
+        assert_eq!(escape_sense_key("‘amran"), "-u2018-amran");
+        assert_eq!(escape_sense_key("who?"), "who-u003F-");
+        for s in [
+            "‘amran", "’", "`a", "a–b", "who?", "\"x\"", "[sic]", "a\u{a0}b", "\u{200f}",
+            "a=b;c<d>e@f\\g^h", "𐍈", "-u2018-", "-apos-",
+        ] {
+            let escaped = escape_sense_key(s);
+            assert!(
+                escaped.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c) || is_xml_name_char(c)),
+                "{escaped:?} is not a legal XML name"
+            );
+            assert_eq!(unescape_sense_key(&escaped), s, "round trip of {s:?}");
         }
     }
 
