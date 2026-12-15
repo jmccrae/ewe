@@ -103,7 +103,13 @@ const MAIN_CSS: Asset = asset!("/assets/styling/main.css");
 // to the override on a slow connection. See `assets/styling/theme-oewn.css`'s own doc comment.
 #[cfg(feature = "oewn")]
 const THEME_CSS: Asset = asset!("/assets/styling/theme-oewn.css");
-#[cfg(not(feature = "oewn"))]
+// `sga` (Old Irish Wordnet) and `gfong` (GFOnG) work the same way; if several are enabled at once
+// (e.g. `--all-features`), `oewn` wins, then `sga`, then `gfong`.
+#[cfg(all(feature = "sga", not(feature = "oewn")))]
+const THEME_CSS: Asset = asset!("/assets/styling/theme-sga.css");
+#[cfg(all(feature = "gfong", not(any(feature = "oewn", feature = "sga"))))]
+const THEME_CSS: Asset = asset!("/assets/styling/theme-gfong.css");
+#[cfg(not(any(feature = "oewn", feature = "sga", feature = "gfong")))]
 const THEME_CSS: Asset = asset!("/assets/styling/theme.css");
 
 // The app's own default `logo` (`settings::default_logo`) lives under `assets/`, not named

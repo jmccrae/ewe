@@ -72,3 +72,9 @@ quick-xml = ["dep:quick-xml"]
 # to be passed to both the client and server binary on `web` (like `edit` above), since those
 # remain separate builds there.
 oewn = []
+# Like `oewn` above, but for Old Irish Wordnet (../sga-wordnet): bundles `assets/styling/
+# theme-sga.css` (dark green/gold, Uncial Antiqua headings), mirroring that project's `[theme]`.
+sga = []
+# Like `oewn` above, but for GFOnG (../gfong): bundles `assets/styling/theme-gfong.css`
+# (Irish-flag green/orange), mirroring that project's `[theme]`.
+gfong = []
